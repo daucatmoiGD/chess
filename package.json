@@ -1,0 +1,2 @@
+{ "name": "chessmango", "version": "1.0.0", "private": true, "type": "module", "license": "GPL-3.0",
+  "scripts": { "test": "node --test tests/unit.test.mjs", "build:sw": "node scripts/build-sw.mjs", "serve": "node scripts/serve.mjs" } }

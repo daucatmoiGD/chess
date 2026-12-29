@@ -1,0 +1,13 @@
+# Cross-origin isolation enables SharedArrayBuffer (multithreaded Stockfish).
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  Cross-Origin-Resource-Policy: same-origin
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+
+/sw.js
+  Cache-Control: no-cache
+
+/engine/*.wasm
+  Content-Type: application/wasm

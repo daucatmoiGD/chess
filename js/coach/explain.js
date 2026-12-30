@@ -3,6 +3,7 @@
 import { Chess } from '../../vendor/chess.js';
 import { detectMotifs, hangingPieces, materialSwing, pvToSan, numberedLine, playUci, NAME } from './tactics.js';
 import { kingSafety, activity, pawnStructure, strategicPlans } from './features.js';
+import { talk } from './voice.js';
 import { formatScore } from '../analysis/classify.js';
 
 function standing(win, mate, color) {
@@ -101,5 +102,17 @@ export function explainMove(entry) {
     else if (habits.length) advice = 'In the opening: fight for the centre, develop knights and bishops, castle early.';
     else advice = `Think about the plan first. ${strategicPlans(fenBefore, color)[0]}`;
   }
-  return { summary, points, lines, advice };
+  const reply = replyPv[0] ? playUci(fenAfter, replyPv[0]) : null;
+  const weak = hangingPieces(fenAfter, color)[0];
+  const mine = mateFor(after, color);
+  const speech = talk({ kind: cls.kind, seed: fenBefore + playedUci, bestSan, playedIsBest, advice,
+    reply: reply?.move.san || null,
+    replyMotifs: bad && reply ? detectMotifs(fenAfter, replyPv[0], replyPv).map((m) => m.text) : [],
+    hung: bad && weak && reply?.move.to === weak.square ? { name: NAME[weak.type], square: weak.square } : null,
+    losesMaterial: bad && !!reply && materialSwing(fenAfter, replyPv) >= 2,
+    allowsMate: mine === false, missedMate: mateFor(before, color) === true && mine !== true,
+    bestIdea: bad && bestUci && !playedIsBest ? detectMotifs(fenBefore, bestUci, bestPv).map((m) => m.text) : [],
+    bestWins: bad && !!bestUci && !playedIsBest && materialSwing(fenBefore, bestPv) >= 2,
+    motifs: bad ? [] : motifs.map((m) => m.text), habits, positional, win: cls.after, mate: mine });
+  return { summary, points, lines, advice, speech };
 }

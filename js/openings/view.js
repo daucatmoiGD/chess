@@ -10,12 +10,13 @@ import { session } from '../core/session.js';
 import { toWhite, formatScore } from '../analysis/classify.js';
 import { pvToSan, numberedLine } from '../coach/tactics.js';
 import { loadOpenings, searchOpenings, continuations, identify, guideFor, CATEGORIES } from './db.js';
+import { community } from './community.js';
 import { makeRecord, validateRecord, statusFromEvaluation, listCustom, importCustom } from './store.js';
 
 export function mount(root, param) {
   const fail = reportError(toast);
   let alive = true, db = null, tree = new GameTree(), editing = null;
-  let tab = ['explorer', 'custom', 'users'].includes(param) ? param : 'explorer';
+  let tab = ['explorer', 'custom', 'users', 'community'].includes(param) ? param : 'explorer';
   const board = new Board(h('div'), { onMove: (m) => { const n = tree.add(m); if (n) { playSound(n.move.captured ? 'capture' : 'move'); refresh(); } } });
   const content = h('div');
   const moves = moveList(tree, (n) => { tree.current = n; refresh(); });
@@ -31,12 +32,13 @@ export function mount(root, param) {
   function setTree(t) { tree = t; moves.setTree(tree); refresh(); }
   function setTab(name) {
     tab = name; engine.stop();
-    fill(tabs, ...[['explorer', 'Opening database'], ['custom', 'My openings'], ['users', "Users' database"]].map(([id, label]) =>
+    fill(tabs, ...[['explorer', 'Opening database'], ['custom', 'My openings'], ['users', "Users' database"], ['community', 'Community']].map(([id, label]) =>
       h('button', { class: `tab ${id === tab ? 'active' : ''}`, onclick: () => setTab(id) }, label)));
     clear(content);
     if (tab === 'explorer') initExplorer();
     else if (tab === 'custom') renderCustom().catch(fail);
-    else renderUsers().catch(fail);
+    else if (tab === 'users') renderUsers().catch(fail);
+    else renderCommunity().catch(fail);
   }
 
   // ---------- Explorer ----------
@@ -141,6 +143,7 @@ export function mount(root, param) {
           h('button', { class: 'btn small', onclick: () => download(`${r.name.replace(/[^\p{L}\p{N} _-]/gu, '')}.pgn`, r.variations) }, 'PGN'),
           h('button', { class: 'btn small', onclick: () => download(`${r.name.replace(/[^\p{L}\p{N} _-]/gu, '')}.json`, JSON.stringify(r, null, 2), 'application/json') }, 'JSON'),
           h('button', { class: 'btn small', onclick: () => publish(r).catch(fail) }, "Add to Users' database"),
+          h('button', { class: 'btn small', onclick: () => share(r).catch(fail) }, 'Share online'),
           h('button', { class: 'btn small danger', onclick: async () => { if (await confirmBox('Delete opening', `Delete "${r.name}"?`, 'Delete')) { await dbDelete('openings', r.id); if (editing?.id === r.id) editing = null; setTab('custom'); } } }, 'Delete'))))
         : h('p', { class: 'muted' }, 'Nothing saved yet.'),
       h('button', { class: 'btn', onclick: async () => {
@@ -187,6 +190,62 @@ export function mount(root, param) {
         r.status === 'verified' ? h('button', { class: 'btn small primary', onclick: async () => { await dbPut('userdb', { ...r, status: 'approved' }); setTab('users'); } }, 'Approve') : null,
         h('button', { class: 'btn small danger', onclick: async () => { if (await confirmBox('Remove', `Remove "${r.name}" from the Users' database?`, 'Remove')) { await dbDelete('userdb', r.id); setTab('users'); } } }, 'Remove'))))
       : h('p', { class: 'muted' }, 'No entries here. Add one from “My openings”.')));
+  }
+
+  // ---------- Community (online, no accounts) ----------
+  let password = '', section = 'verified', kind = '';
+  const SECTIONS = [['verified', 'Verified'], ['unverified', 'Unverified'], ['experimental', 'Experimental']];
+  const KINDS = [['funny', 'Funny openings'], ['useful', 'Useful openings'], ['hope', 'Hope Chess (Crazy gambits)']];
+  async function share(r) {
+    const clean = validateRecord(r);
+    if (!await confirmBox('Share online', `Send "${clean.name}" with its author name and description to the public list? Everyone will see it under Unverified right away.`, 'Share')) return;
+    await community('POST', { body: { name: clean.name, author: clean.author, side: clean.side, description: clean.description, pgn: clean.variations } });
+    toast('Shared. It is listed under Community → Unverified.');
+  }
+  async function renderCommunity() {
+    fill(content, h('div', { class: 'card' }, h('p', {}, 'Loading community openings…')));
+    let rows = [], problem = null;
+    try { rows = (await community('GET', { password })).openings; } catch (e) { problem = e.message; if (password) password = ''; }
+    if (!alive || tab !== 'community') return;
+    const moderate = async (method, r, body) => { await community(method, { id: r.id, body, password }); setTab('community'); };
+    let picking = null, query = '';
+    const list = h('div');
+    const chip = (label, on, fn) => h('button', { class: `btn small ${on ? 'primary' : ''}`, 'aria-pressed': String(on), onclick: fn }, label);
+    const filters = h('div');
+    const sortButtons = (r) => h('div', { class: 'row wrap' }, h('span', { class: 'small muted' }, 'Move to:'),
+      chip('Verified', picking === r.id || r.status === 'verified', () => { picking = picking === r.id ? null : r.id; draw(); }),
+      chip('Unverified', r.status === 'unverified', () => moderate('PATCH', r, { status: 'unverified' }).catch(fail)),
+      chip('Experimental', r.status === 'experimental', () => moderate('PATCH', r, { status: 'experimental' }).catch(fail)),
+      picking === r.id ? h('div', { class: 'row wrap' }, KINDS.map(([id, label]) =>
+        chip(label, r.category === id, () => moderate('PATCH', r, { status: 'verified', category: id }).catch(fail)))) : null);
+    const draw = () => {
+      const count = (s) => rows.filter((r) => r.status === s).length;
+      fill(filters,
+        h('div', { class: 'row wrap', role: 'group', 'aria-label': 'Section' }, SECTIONS.map(([id, label]) =>
+          chip(`${label} (${count(id)})`, section === id, () => { section = id; draw(); }))),
+        section === 'verified' ? h('div', { class: 'row wrap', role: 'group', 'aria-label': 'Verified category' }, [['', 'All'], ...KINDS].map(([id, label]) =>
+          chip(label, kind === id, () => { kind = id; draw(); }))) : null);
+      const shown = rows.filter((r) => r.status === section && (section !== 'verified' || !kind || r.category === kind)
+        && `${r.name} ${r.author}`.toLowerCase().includes(query.toLowerCase()));
+      fill(list, shown.length ? shown.map((r) => h('div', { class: 'saved' },
+        h('button', { class: 'list-item', onclick: () => setTree(GameTree.fromPGN(r.pgn)) }, h('b', {}, r.name),
+          ` · ${r.side === 'b' ? 'Black' : 'White'}${r.author ? ` · by ${r.author}` : ''}${r.category ? ` · ${KINDS.find(([id]) => id === r.category)?.[1]}` : ''}`),
+        h('p', { class: 'small muted' }, r.description),
+        h('div', { class: 'row wrap' },
+          h('button', { class: 'btn small', onclick: async () => { try { await importCustom({ name: r.name, author: r.author, side: r.side, description: r.description, variations: r.pgn }); toast('Saved to My openings.'); } catch (e) { fail(e); } } }, 'Save to my openings'),
+          password ? h('button', { class: 'btn small danger', onclick: async () => { if (await confirmBox('Delete', `Delete "${r.name}" for everyone?`, 'Delete')) moderate('DELETE', r).catch(fail); } }, 'Delete') : null),
+        password ? sortButtons(r) : null)) : h('p', { class: 'muted' }, problem ? 'Nothing to show.' : 'Nothing in this section yet.'));
+    };
+    draw();
+    const input = h('input', { type: 'password', placeholder: 'Moderator password', autocomplete: 'current-password' });
+    fill(content,
+      h('div', { class: 'card' }, h('p', { class: 'muted small' }, 'Openings shared by other players. No account needed. To add yours: My openings → Share online.'),
+        problem ? h('p', { class: 'error' }, problem) : h('input', { type: 'search', placeholder: 'Search name or author', oninput: (e) => { query = e.target.value; draw(); } }),
+        filters),
+      h('div', { class: 'card' }, list),
+      h('div', { class: 'card' }, h('details', {}, h('summary', {}, password ? 'Moderator mode is on' : 'Moderator'),
+        password ? h('button', { class: 'btn', onclick: () => { password = ''; setTab('community'); } }, 'Leave moderator mode')
+          : h('form', { class: 'row wrap', onsubmit: (e) => { e.preventDefault(); password = input.value; setTab('community'); } }, input, h('button', { class: 'btn', type: 'submit' }, 'Sign in')))));
   }
 
   const offKeys = arrowKeys((w) => { treeGo(tree, w); refresh(); });

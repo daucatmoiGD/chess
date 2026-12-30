@@ -1,7 +1,7 @@
 // Play against the bot while the coach analyses and comments on every move.
 import { engine } from '../engine/engine.js';
 import { Board, playSound } from '../board/board.js';
-import { evalBar, moveList } from '../board/widgets.js';
+import { evalBar, moveList, playerPlates, openingName } from '../board/widgets.js';
 import { GameTree, gameResult, uciToMove } from '../core/gametree.js';
 import { h, clear, fill, toast, field, select, toggle, confirmBox, uid } from '../core/util.js';
 import { engineStatus, reportError } from '../core/engineui.js';
@@ -9,12 +9,17 @@ import { getSettings, setSetting } from '../settings/settings.js';
 import { dbPut } from '../storage/db.js';
 import { session } from '../core/session.js';
 import { LEVELS, searchPlan } from '../bot/levels.js';
-import { evaluatePosition, reviewMove, summarize } from '../analysis/review.js';
+import { evaluatePosition, confirmEvaluation, reviewMove, summarize } from '../analysis/review.js';
 import { CLASSES, formatScore } from '../analysis/classify.js';
 import { loadOpenings, identify } from '../openings/db.js';
 import { explainMove } from './explain.js';
+import { reaction, FACES } from './voice.js';
 import { describePosition } from './features.js';
-import { opener, isBad, opponentComment, spoken, sanOf, pieceAt, keyPoints } from './comment.js';
+import { isBad, opponentComment, spoken, sanOf, pieceAt } from './comment.js';
+
+const LOOKING = 'Ooh, let me think about that one…';
+const KIND_TEXT = { brilliant: 'brilliant', great: 'a great move', best: 'the best move', excellent: 'excellent', good: 'good',
+  book: 'book theory', inaccuracy: 'an inaccuracy', mistake: 'a mistake', blunder: 'a blunder' };
 
 export function mount(root) {
   const fail = reportError(toast);
@@ -38,7 +43,11 @@ export function mount(root) {
   root.append(h('div', { class: 'layout' }, h('div', { class: 'board-col' }, h('div', { class: 'board-row' }, bar.el, board.wrap)),
     h('div', { class: 'side' }, modeSwitch, bubble, actions, moves.el, status.el, report, setup)));
 
-  const analyseParams = () => ({ multipv: 2, depth: getSettings().analysis.reviewDepth, movetime: 5000 });
+  const plates = playerPlates(board.wrap);
+  const opening = openingName(board.wrap);
+
+  // The coach judges moves at its own minimum depth: fast Analysis presets must not make it wrong.
+  const analyseParams = () => ({ multipv: 2, depth: Math.max(16, getSettings().analysis.reviewDepth), movetime: 6000 });
   const analyse = (node) => evaluatePosition(g.tree.chessAt(node), analyseParams());
   const yourTurn = () => g.tree.current.fen.split(' ')[1] === g.color;
 
@@ -46,13 +55,13 @@ export function mount(root) {
   /** What is shown (and read aloud) for the chosen explanation mode. Only move comments are shortened. */
   function shown(c) {
     if (!c || !simple() || !c.move) return c;
-    return { title: c.title, kind: c.kind, move: true, points: keyPoints(c.points),
-      reply: c.reply && { title: c.reply.title, points: keyPoints(c.reply.points, 1) } };
+    return { ...c, points: c.short || c.points.slice(0, 1), lines: [],
+      reply: c.reply && { title: c.reply.title, points: c.reply.points.slice(0, 1) } };
   }
 
   function say(title, points = [], { kind, lines = [], advice, move } = {}) {
     const repeat = g.say?.title === title;
-    g.say = { title, points, kind, lines, advice, move };
+    g.say = { title, points, kind, lines, advice, move, short: arguments[2]?.short, note: arguments[2]?.note };
     if (!repeat && cfg().speak && globalThis.speechSynthesis) {
       speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(spoken([title, ...shown(g.say).points.slice(0, 3)].join(' ')));
@@ -62,7 +71,7 @@ export function mount(root) {
   }
 
   function speakReply(c) {
-    if (cfg().speak && globalThis.speechSynthesis) speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance(spoken([c.title, ...(simple() ? keyPoints(c.points, 1) : c.points)].join(' '))), { lang: 'en-US' }));
+    if (cfg().speak && globalThis.speechSynthesis) speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance(spoken([c.title, ...(simple() ? c.points.slice(0, 1) : c.points)].join(' '))), { lang: 'en-US' }));
   }
 
   function render() {
@@ -72,22 +81,29 @@ export function mount(root) {
     const entry = node && g.entries.get(node);
     board.set(node ? node.fen : new GameTree().root.fen, { lastMove: node?.move, marks: entry ? { [node.move.to]: entry.cls.kind } : {},
       arrows: [] });
+    plates.set(board.orientation, g?.color, 'Coach Mango', LEVELS[g ? g.level : cfg().level].name,
+      g && !g.result ? g.tree.current.fen.split(' ')[1] : null);
     bar.el.hidden = !cfg().evalBar;
     bar.set(entry ? entry.after : g?.score || null, board.orientation === 'b');
     if (g) moves.render();
+    opening.set(g?.tree, node);
 
     const content = shown(viewing && entry ? comment(entry) : g?.say);
-    fill(bubble, h('div', { class: 'coach-head' }, h('img', { src: 'icons/icon.svg', alt: '', width: 40, height: 40 }), h('b', {}, 'Coach Mango')));
-    if (!content) bubble.append(h('p', {}, 'Play a game with me. After every move I will tell you what I think of it. Choose your colour and level, then press Start.'));
-    else {
-      fill(bubble, bubble.firstChild,
-        h('p', { class: `coach-title ${content.kind ? `tag-${content.kind}` : ''}` }, content.title),
-        content.points.length ? h('ul', {}, content.points.map((p) => h('li', {}, p))) : null,
-        content.reply ? [h('p', { class: 'coach-title' }, content.reply.title), h('ul', {}, content.reply.points.map((p) => h('li', {}, p)))] : null,
-        content.lines?.length ? h('details', {}, h('summary', {}, 'Show variations'), content.lines.map((l) => h('p', { class: 'small' }, h('b', {}, `${l.label}: `), l.text))) : null,
-        content.advice ? h('p', { class: 'advice' }, `💡 ${content.advice}`) : null);
-    }
+    paint(content);
     renderActions();
+  }
+
+  const talkBlock = (title, points, kind) => [h('p', { class: `coach-title ${kind ? `tag-${kind}` : ''}` }, title),
+    points.length ? h('div', { class: 'coach-talk' }, points.map((p) => h('p', {}, p))) : null];
+  function paint(content) {
+    const face = content?.kind ? FACES[content.kind] : '🙂';
+    fill(bubble, h('div', { class: 'coach-head' }, h('img', { src: 'icons/icon.svg', alt: '', width: 40, height: 40 }), h('b', {}, 'Coach Mango'),
+      h('span', { class: 'coach-face', 'aria-hidden': 'true' }, face)));
+    if (!content) return bubble.append(h('div', { class: 'coach-talk' }, h('p', {}, 'Hi there! Fancy a game? I will tell you what I think after every move, the good and the oops. Pick your colour and level, then press Start.')));
+    fill(bubble, bubble.firstChild, talkBlock(content.title, content.points, content.kind),
+      content.reply ? talkBlock(content.reply.title, content.reply.points) : null,
+      content.lines?.length ? h('details', {}, h('summary', {}, 'Show variations'), content.note ? h('p', { class: 'small' }, content.note) : null,
+        content.lines.map((l) => h('p', { class: 'small' }, h('b', {}, `${l.label}: `), l.text))) : null);
   }
 
   function renderActions() {
@@ -131,7 +147,7 @@ export function mount(root) {
     g = session.coachPlay = { tree: new GameTree(), color, level: cfg().level, entries: new Map(), pre: null, score: null, result: null, pending: false, fresh: true, id: uid() };
     viewing = null; clear(report);
     board.flip(color); moves.setTree(g.tree);
-    say(color === 'w' ? 'You have White. Make your first move!' : 'You have Black. I will start.');
+    say(color === 'w' ? 'You have White. Show me what you have got!' : 'You have Black, so I will get us started.');
     renderSetup(); render();
     resume();
   }
@@ -161,9 +177,10 @@ export function mount(root) {
 
   const comment = (entry) => {
     if (entry.byBot) return entry.byBot;
-    const ex = explainMove(entry);
-    const change = `Evaluation ${formatScore(entry.before)} → ${formatScore(entry.after)}.`;
-    return { move: true, title: `${entry.node.san}: ${opener(entry.cls.kind)}`, points: [...ex.points, change], kind: entry.cls.kind, lines: ex.lines, advice: ex.advice };
+    const ex = explainMove(entry), kind = entry.cls.kind;
+    return { move: true, kind, lines: ex.lines, points: ex.speech.full, short: ex.speech.short,
+      title: `${reaction(kind, entry.fenBefore + entry.node.san)} ${entry.node.san} is ${KIND_TEXT[kind]}.`,
+      note: `Engine evaluation ${formatScore(entry.before)} → ${formatScore(entry.after)}` };
   };
 
   async function humanMove(m) {
@@ -175,14 +192,16 @@ export function mount(root) {
     if (!node) return;
     busy = true; hints = 0; clear(report);
     playSound(node.move.captured ? 'capture' : 'move');
-    say('Let me look at that…'); render();
+    say(LOOKING); render();
     try {
       const pos = await (ready || analyse(before));
       const next = await analyse(node);
       if (my !== ticket || !alive) return;
       const ply = g.tree.path(node).length;
       const book = openings ? identify(openings, g.tree.path(node).map((n) => n.fen))?.ply || 0 : 0;
-      const entry = reviewMove(node, pos, next, prev, ply, book);
+      const sure = await confirmEvaluation(node, pos, next, analyseParams());
+      if (my !== ticket || !alive) return;
+      const entry = reviewMove(node, sure, next, prev, ply, book);
       g.entries.set(node, entry);
       node.tag = entry.cls.kind; node.glyph = CLASSES[entry.cls.kind].glyph;
       g.score = next.score;
@@ -237,14 +256,14 @@ export function mount(root) {
     const acc = mine.length ? summarize(mine).accuracy[g.color] : null;
     const won = (result === '1-0' && g.color === 'w') || (result === '0-1' && g.color === 'b');
     const bad = mine.filter((e) => isBad(e.cls.kind)).length;
-    say(`${reason} (${result}). ${won ? 'Well played!' : result === '1/2-1/2' ? 'A draw — a solid fight.' : 'Good game — let us learn from it.'}`,
-      [acc === null ? 'No moves to score.' : `Your accuracy was ${acc}%.`, bad ? `${bad} move(s) worth studying. Open the full game review.` : 'No serious mistakes. Try a higher level next time.']);
+    say(`${reason} (${result}). ${won ? 'You got me! Really well played 🎉' : result === '1/2-1/2' ? 'A draw! That was a proper fight.' : 'Good game! Let us see what we can learn from it.'}`,
+      [acc === null ? 'No moves to score.' : `Your accuracy was ${acc}%.`, bad ? `I spotted ${bad} move(s) worth a second look. Shall we go through the full game review?` : 'No serious slips at all. I think you are ready for a tougher level!']);
     Object.assign(g.tree.headers, { Event: 'ChessMango coach game', White: g.color === 'w' ? 'You' : 'Coach Mango', Black: g.color === 'b' ? 'You' : 'Coach Mango', Result: result });
     if (g.tree.path().length) dbPut('games', { id: g.id, date: new Date().toISOString(), title: `${g.tree.headers.White} – ${g.tree.headers.Black}`, pgn: g.tree.toPGN(), source: 'coach' }).catch(fail);
     render();
   }
 
-  function takeBack(message = 'Take your time and try again.') {
+  function takeBack(message = 'No worries, we rewind. Take a breath and try again!') {
     ticket++; engine.stop(); busy = false; g.pending = false; g.failed = false;
     const t = g.tree;
     do { g.entries.delete(t.current); t.remove(t.current); } while (t.current.parent && t.current.fen.split(' ')[1] !== g.color);
@@ -256,8 +275,10 @@ export function mount(root) {
   function showBest() {
     const node = g.tree.current, entry = g.entries.get(node);
     board.set(entry.fenBefore, { arrows: [{ ...uciToMove(entry.bestUci), kind: 'best' }], animate: false });
-    g.say = { ...g.say, points: [`The best move was ${sanOf(entry.fenBefore, entry.bestUci)} (green arrow).`, ...g.say.points.filter((p) => !p.startsWith('The best move was'))] };
-    fill(bubble, bubble.firstChild, h('p', { class: `coach-title tag-${entry.cls.kind}` }, g.say.title), h('ul', {}, shown(g.say).points.map((p) => h('li', {}, p))));
+    const tip = `Here, follow the green arrow: ${sanOf(entry.fenBefore, entry.bestUci)} was the move.`;
+    const add = (list = []) => [tip, ...list.filter((p) => p !== tip)];
+    g.say = { ...g.say, points: add(g.say.points), short: add(g.say.short) };
+    paint(shown(g.say));
   }
 
   async function hint() {
@@ -265,8 +286,8 @@ export function mount(root) {
     if (g.tree.current !== node || busy || !pos?.lines.length) return;
     const uci = pos.lines[0].pv[0], m = uciToMove(uci);
     hints++;
-    const text = hints === 1 ? `Look at your ${pieceAt(node.fen, m.from)} on ${m.from}.` : `I would play ${sanOf(node.fen, uci)}.`;
-    say('Hint', [text]); render();
+    const text = hints === 1 ? `Take a good look at your ${pieceAt(node.fen, m.from)} on ${m.from}. What could it do?` : `Alright, I will tell you: I would play ${sanOf(node.fen, uci)}.`;
+    say('Here is a little nudge 😉', [text]); render();
     board.set(node.fen, { lastMove: node.move, marks: { [m.from]: 'hint' }, arrows: hints > 1 ? [{ ...m, kind: 'best' }] : [] });
   }
 
@@ -279,7 +300,7 @@ export function mount(root) {
   renderSetup();
   if (g) {
     board.flip(g.color);
-    if (!g.result && !g.pending && g.say?.title === 'Let me look at that…') takeBack('I had not finished looking at your last move, so I took it back. Please play it again.'); // left mid-analysis
+    if (!g.result && !g.pending && g.say?.title === LOOKING) takeBack('I had not finished looking at your last move, so I took it back. Please play it again.'); // left mid-analysis
     else { render(); resume(); }
   } else render();
 

@@ -2,7 +2,7 @@
 import { Chess } from '../../vendor/chess.js';
 import { engine } from '../engine/engine.js';
 import { classifyMove, moveAccuracy, toWhite, winPercent } from './classify.js';
-import { detectMotifs, hangingPieces, playUci, VALUE } from '../coach/tactics.js';
+import { detectMotifs, hangingPieces, playUci, see, VALUE } from '../coach/tactics.js';
 import { gameResult } from '../core/gametree.js';
 
 /** Engine verdict on one position, in White's point of view. Terminal positions need no search. */
@@ -45,8 +45,34 @@ export async function reviewGame(tree, { depth, movetime, signal, onProgress, bo
   await evalOne();
   for (const n of nodes) { game.move(n.san); await evalOne(); }
 
-  const moves = nodes.map((node, i) => reviewMove(node, positions[i], positions[i + 1], i ? nodes[i - 1].move : null, i + 1, bookPlies));
+  const moves = [];
+  for (let i = 0; i < nodes.length; i++) {
+    if (signal?.aborted) throw new DOMException('Analysis stopped', 'AbortError');
+    positions[i] = await confirmEvaluation(nodes[i], positions[i], positions[i + 1], params);
+    moves.push(reviewMove(nodes[i], positions[i], positions[i + 1], i ? nodes[i - 1].move : null, i + 1, bookPlies));
+  }
   return { moves, positions, ...summarize(moves) };
+}
+
+const moverWin = (score, color) => (color === 'w' ? winPercent(score) : 100 - winPercent(score));
+
+/**
+ * A shallow search can put a losing move first, and only the position after it reveals the problem.
+ * When that happens, search the earlier position again (deeper, then without the played move).
+ */
+export async function confirmEvaluation(node, pos, next, params) {
+  const color = node.move.color;
+  const collapsed = (p) => p.lines[0]?.pv[0] === node.uci && moverWin(p.score, color) - moverWin(next.score, color) >= 5;
+  if (!collapsed(pos)) return pos;
+  const deeper = { ...params, multipv: 2, ...(params.depth ? { depth: params.depth + 4 } : {}), ...(params.movetime ? { movetime: params.movetime * 2 } : {}) };
+  const game = new Chess(pos.fen);
+  const again = await evaluatePosition(game, deeper);
+  if (!collapsed(again)) return again;
+  const others = game.moves({ verbose: true }).map((m) => m.from + m.to + (m.promotion || '')).filter((u) => u !== node.uci);
+  if (!others.length) return again;
+  const alt = await evaluatePosition(game, { ...deeper, searchmoves: others });
+  // If everything else is just as bad, the played move really was fine.
+  return moverWin(alt.score, color) - moverWin(next.score, color) >= 5 ? alt : again;
 }
 
 /** Judges one move from the engine's verdict before (pos) and after (next) it. */
@@ -56,7 +82,8 @@ export function reviewMove(node, pos, next, prev, ply, bookPlies = 0) {
   const isBest = node.uci === bestUci;
   const cls = classifyMove({ color: move.color, before: pos.score, after: next.score,
     second: pos.lines[1]?.score || null, isBest, legalCount: new Chess(fenBefore).moves().length,
-    sacrifice: isSacrifice(fenBefore, move), recapture: !!(prev?.captured && prev.to === move.to), book: ply <= bookPlies });
+    sacrifice: isSacrifice(fenBefore, move), recapture: !!(prev?.captured && prev.to === move.to),
+    freeCapture: !!move.captured && see(fenBefore, move.to) >= 2, book: ply <= bookPlies });
   const missed = !isBest && bestUci && cls.loss >= 5 ? detectMotifs(fenBefore, bestUci, bestPv) : [];
   return { ply, node, move, fenBefore, cls, bestUci, bestPv, missed,
     replyPv: next.lines[0]?.pv || [], before: pos.score, after: next.score };

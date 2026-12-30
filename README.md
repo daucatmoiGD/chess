@@ -71,4 +71,4 @@ Cloudflare hiện khuyên dự án mới dùng Workers, nhưng Pages vẫn hoạ
 Sửa code → `node scripts/build-sw.mjs` → commit và push. Cloudflare tự deploy; người dùng thấy nút **Update**.
 
 ## Licenses
-ChessMango is distributed under GPL-3.0 (it ships Stockfish): see `licenses/`. chess.js BSD-2-Clause; Cburnett pieces CC BY-SA 3.0 / GPL; opening data CC0 (lichess-org/chess-openings).
+ChessMango is distributed under GPL-3.0 (it ships Stockfish): see `licenses/`. chess.js BSD-2-Clause; Cburnett pieces CC BY-SA 3.0 / GPL; Nunito font SIL OFL; opening data CC0 (lichess-org/chess-openings).

@@ -78,7 +78,7 @@ export class Board {
         if (b.highlights && a.lastMove && this.lastMove && (this.lastMove.from === sq || this.lastMove.to === sq)) cls.push('last');
         if (this.selected === sq) cls.push('selected');
         if (this.marks[sq]) cls.push(`mark-${this.marks[sq]}`);
-        if (b.highlights && piece?.type === 'k' && piece.color === game.turn() && game.inCheck()) cls.push('check');
+        if (b.highlights && piece?.type === 'k' && piece.color === game.turn() && game.inCheck()) cls.push('in-check');
         if (targets.some((t) => t.to === sq)) cls.push(piece ? 'target-capture' : 'target');
         const el = h('div', { class: cls.join(' '), 'data-square': sq });
         if (a.coordinates) {

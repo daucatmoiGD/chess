@@ -1,6 +1,7 @@
 # ChessMango – project status (v1.0.0)
 
 ## Completed
+- UI redesign (v1.1): side rail / bottom tab bar, new design system (light and dark), player plates, Nunito font, analysis Config presets.
 - Board: click/drag, promotion, legal dots, highlights, arrows, themes, three piece styles.
 - Stockfish 19 (NNUE): full (split into 5 parts), lite multi/single thread, asm.js fallback; capability detection.
 - Analysis: PGN (with variations)/FEN, MultiPV, eval bar, review, classifications, accuracy, critical moments, missed tactics, opening name.
@@ -35,3 +36,8 @@ Nothing.
 - Test on real iOS/Android and Firefox/Safari.
 - More puzzles (especially Deflection), more opening guides.
 - Vietnamese UI option; calibrate bot levels.
+
+## v1.2
+- Fixed: a move matching a shallow engine first choice was never penalised (could show "Great" for a blunder). It is now re-checked.
+- Coach analyses at depth 16 or more, independent of the Analysis speed presets.
+- Coach comments rewritten in a conversational voice (English), with expressions.

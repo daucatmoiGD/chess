@@ -32,6 +32,7 @@ self.addEventListener('message', (e) => { if (e.data === 'skip-waiting') self.sk
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  if (url.pathname.startsWith('/api/')) return; // live data, never cached
   if (url.pathname.includes('.wasm.part')) return; // cached by the app in its own engine cache
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);

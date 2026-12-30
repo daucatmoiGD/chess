@@ -1,3 +1,4 @@
+import { loadOpenings, identify } from '../openings/db.js';
 // Evaluation bar, move list and navigation shared by views.
 import { h } from '../core/util.js';
 import { winPercent, formatScore } from '../analysis/classify.js';
@@ -66,3 +67,40 @@ export function arrowKeys(go) {
   return () => removeEventListener('keydown', fn);
 }
 export const treeGo = (tree, where) => ({ start: () => tree.toStart(), end: () => tree.toEnd(), back: () => tree.back(), forward: () => tree.forward() })[where]();
+
+/** Name strips above and below the board (display only). */
+export function playerPlates(wrap) {
+  const plate = () => {
+    const avatar = h('span', { class: 'avatar', 'aria-hidden': 'true' }), name = h('b'), sub = h('small');
+    return { el: h('div', { class: 'plate' }, avatar, h('span', { class: 'who' }, name, sub)), avatar, name, sub };
+  };
+  const top = plate(), bottom = plate();
+  wrap.parentElement.before(top.el);
+  wrap.parentElement.after(bottom.el);
+  return { set(orientation, you, opponent, opponentLabel, turn) {
+    for (const [p, color, mine] of [[top, orientation === 'w' ? 'b' : 'w', false], [bottom, orientation, true]]) {
+      const isYou = you ? color === you : mine;
+      p.avatar.textContent = '♟\uFE0E';
+      p.avatar.className = `avatar ${color}`;
+      p.name.textContent = isYou ? 'You' : opponent;
+      p.sub.textContent = `${color === 'w' ? 'White' : 'Black'}${isYou ? '' : ` · ${opponentLabel}`}`;
+      p.el.classList.toggle('to-move', turn === color);
+    }
+  } };
+}
+
+/** Name of the opening on the board, from the built-in database. Call after playerPlates so it sits on top. */
+export function openingName(wrap) {
+  const el = h('div', { class: 'opening-name', 'aria-live': 'polite' });
+  wrap.closest('.board-col').prepend(el);
+  let db = null, shown = null, failed = false;
+  const draw = () => {
+    if (!db) { el.textContent = failed ? '📖 Opening names are unavailable.' : '📖 …'; return; }
+    const fens = shown ? shown.tree.path(shown.node).map((n) => n.fen) : [];
+    const found = identify(db, fens);
+    el.textContent = `📖 ${found ? `${found.eco} · ${found.name}` : fens.length ? 'Not in the opening book' : 'Starting position'}`;
+    el.title = found?.name || '';
+  };
+  loadOpenings().then((x) => { db = x; draw(); }).catch(() => { failed = true; draw(); });
+  return { set(tree, node) { shown = tree ? { tree, node: node || tree.current } : null; draw(); } };
+}

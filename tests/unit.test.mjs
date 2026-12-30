@@ -137,3 +137,11 @@ test('data validation', () => {
   assert.equal(statusFromEvaluation({ type: 'cp', value: -250 }, 'w'), 'experimental');
   assert.equal(statusFromEvaluation({ type: 'cp', value: -250 }, 'b'), 'verified');
 });
+test('classification: a first-choice move that collapses is not praised', () => {
+  const s = (value) => ({ type: 'cp', value });
+  const base = { color: 'w', before: s(200), second: s(-100), isBest: true, legalCount: 20 };
+  assert.equal(classifyMove({ ...base, after: s(-500) }).kind, 'blunder');
+  assert.equal(classifyMove({ ...base, isBest: false, before: s(1500), after: s(500) }).kind, 'mistake');
+  assert.equal(classifyMove({ ...base, color: 'b', before: s(-200), second: s(100), after: s(500) }).kind, 'blunder');
+  assert.equal(classifyMove({ ...base, isBest: false, before: s(100), after: { type: 'mate', value: -3 } }).kind, 'blunder');
+});

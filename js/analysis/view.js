@@ -37,16 +37,35 @@ export function mount(root) {
   } });
   boardBox.append(h('div', { class: 'board-row' }, bar.el, board.wrap), navButtons((w) => { treeGo(tree, w); update(); }, board), openingEl);
 
-  const controls = () => {
+  const PRESETS = [
+    ['Fastest', { movetime: 500, depth: 10, multipv: 1, reviewDepth: 8 }],
+    ['Fast', { movetime: 1000, depth: 12, multipv: 1, reviewDepth: 10 }],
+    ['Medium', { movetime: 1500, depth: 14, multipv: 2, reviewDepth: 11 }],
+    ['Good (Recommended)', { movetime: 2000, depth: 15, multipv: 2, reviewDepth: 12 }],
+    ['Great (Takes Longer)', { movetime: 5000, depth: 20, multipv: 3, reviewDepth: 16 }],
+    ['Best', { movetime: 15000, depth: 24, multipv: 3, reviewDepth: 20 }],
+  ];
+  const controlsBody = h('div');
+  const controls = () => { renderControls(); return h('details', { class: 'card' }, h('summary', {}, 'Analysis controls'), controlsBody); };
+  function renderControls() {
     const s = getSettings().analysis;
-    return h('details', { class: 'card' }, h('summary', {}, 'Analysis controls'),
+    const change = (k, v) => { setSetting('analysis', k, v); renderControls(); if (k !== 'reviewDepth') update(); };
+    const active = (p) => s.mode === 'time' && Object.entries(p).every(([k, v]) => s[k] === v);
+    const apply = (p) => {
+      for (const [k, v] of Object.entries({ mode: 'time', ...p })) setSetting('analysis', k, v);
+      renderControls(); update();
+    };
+    fill(controlsBody,
+      h('p', { class: 'muted small' }, 'Config'),
+      h('div', { class: 'row wrap', role: 'group', 'aria-label': 'Config' }, PRESETS.map(([name, p]) =>
+        h('button', { class: `btn small ${active(p) ? 'primary' : ''}`, 'aria-pressed': String(active(p)), onclick: () => apply(p) }, name))),
       h('div', { class: 'grid2' },
-        field('Limit', select([['depth', 'Depth'], ['time', 'Time'], ['infinite', 'Until stopped']], s.mode, (v) => { setSetting('analysis', 'mode', v); update(); })),
-        field('Depth', numberInput(s.depth, 4, 40, (v) => { setSetting('analysis', 'depth', v); update(); })),
-        field('Time (ms)', numberInput(s.movetime, 200, 120000, (v) => { setSetting('analysis', 'movetime', v); update(); }, 100)),
-        field('Engine lines (MultiPV)', numberInput(s.multipv, 1, 5, (v) => { setSetting('analysis', 'multipv', v); update(); })),
-        field('Review depth', numberInput(s.reviewDepth, 8, 30, (v) => setSetting('analysis', 'reviewDepth', v)))));
-  };
+        field('Limit', select([['depth', 'Depth'], ['time', 'Time'], ['infinite', 'Until stopped']], s.mode, (v) => change('mode', v))),
+        field('Depth', numberInput(s.depth, 4, 40, (v) => change('depth', v))),
+        field('Time (ms)', numberInput(s.movetime, 200, 120000, (v) => change('movetime', v), 100)),
+        field('Engine lines (MultiPV)', numberInput(s.multipv, 1, 5, (v) => change('multipv', v))),
+        field('Review depth', numberInput(s.reviewDepth, 8, 30, (v) => change('reviewDepth', v)))));
+  }
 
   root.append(h('div', { class: 'layout' }, boardBox,
     h('div', { class: 'side' },

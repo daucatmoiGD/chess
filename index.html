@@ -2,11 +2,11 @@
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>ChessMango — free offline chess analysis, bot and coach</title>
   <meta name="description" content="ChessMango: free, offline-first chess analysis with Stockfish, a configurable bot, a chess coach, openings and puzzles. No account needed.">
   <meta name="application-name" content="ChessMango">
-  <meta name="theme-color" content="#111113">
+  <meta name="theme-color" content="#101613">
   <meta property="og:title" content="ChessMango">
   <meta property="og:description" content="Free offline chess analysis, bot and coach.">
   <link rel="manifest" href="manifest.json">
@@ -15,12 +15,19 @@
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
-  <header>
-    <a class="brand" href="#analysis"><img src="icons/icon.svg" alt="" width="28" height="28">ChessMango</a>
+  <header class="shell">
+    <a class="brand" href="#analysis"><img src="icons/icon.svg" alt="" width="36" height="36"><span class="wordmark">Chess<em>Mango</em></span></a>
     <nav id="nav" aria-label="Main"></nav>
-    <span id="online" class="small muted"></span>
+    <span id="online" class="small"></span>
+    <span id="visits" class="small" hidden></span>
   </header>
-  <main id="app"></main>
+  <div class="page">
+    <div class="page-head">
+      <span id="page-icon" class="page-icon" aria-hidden="true"></span>
+      <div><h1 id="page-title">ChessMango</h1><p id="page-sub"></p></div>
+    </div>
+    <main id="app"></main>
+  </div>
   <noscript><p>ChessMango needs JavaScript.</p></noscript>
   <script type="module" src="js/main.js"></script>
 </body>

@@ -29,20 +29,31 @@ export const CLASSES = {
 
 /**
  * ctx: {color, before, after, second (score of the 2nd best move before, or null), isBest,
- *       legalCount, sacrifice (bool: material deliberately offered), recapture, book}
+ *       legalCount, sacrifice (bool: material deliberately offered), recapture, freeCapture, book}
  */
 export function classifyMove(ctx) {
   const pov = (s) => (ctx.color === 'w' ? winPercent(s) : 100 - winPercent(s));
   const before = pov(ctx.before), after = pov(ctx.after);
-  const loss = ctx.isBest ? 0 : Math.max(0, before - after);
+  // Being the engine's first choice only forgives search noise, never a real collapse.
+  const drop = Math.max(0, before - after);
+  const loss = ctx.isBest && drop < 5 ? 0 : drop;
   const second = ctx.second ? pov(ctx.second) : null;
+  // Winning chances barely move in lopsided positions, so also look at pawns and forced mates.
+  const sign = ctx.color === 'w' ? 1 : -1;
+  const mine = (s) => (s.type === 'mate' ? (winPercent(s) === (ctx.color === 'w' ? 100 : 0) ? 1 : -1) * 3000 : Math.max(-3000, Math.min(3000, s.value * sign)));
+  const pawns = mine(ctx.before) - mine(ctx.after);
+  const threw = !(ctx.isBest && drop < 5) && (
+    (ctx.before.type === 'mate' && mine(ctx.before) > 0 && !(ctx.after.type === 'mate' && mine(ctx.after) > 0) && mine(ctx.after) < 1500)
+    || (ctx.after.type === 'mate' && mine(ctx.after) < 0 && !(ctx.before.type === 'mate' && mine(ctx.before) < 0))
+    || (pawns >= 250 && mine(ctx.after) < 600));
   let kind;
   if (loss >= 20) kind = 'blunder';
   else if (loss >= 10) kind = 'mistake';
+  else if (threw) kind = 'mistake';
   else if (loss >= 5) kind = 'inaccuracy';
   else if (ctx.book) kind = 'book';
   else if (ctx.sacrifice && loss < 2 && after >= 45 && ctx.legalCount > 1 && (second === null || second < 90)) kind = 'brilliant';
-  else if (ctx.isBest && second !== null && after - second >= 15 && ctx.legalCount > 1 && !ctx.recapture && after >= 35) kind = 'great';
+  else if (ctx.isBest && loss === 0 && !ctx.freeCapture && second !== null && after - second >= 15 && ctx.legalCount > 1 && !ctx.recapture && after >= 35) kind = 'great';
   else if (ctx.isBest) kind = 'best';
   else if (loss < 2) kind = 'excellent';
   else kind = 'good';

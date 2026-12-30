@@ -117,6 +117,7 @@ export function mount(root) {
           h('li', {}, 'Stockfish © the Stockfish developers; WASM port by Nathan Rugg / Chess.com — ', h('a', { href: 'licenses/GPL-3.0.txt', target: '_blank' }, 'GPL-3.0'), ' · ', h('a', { href: 'https://github.com/nmrugg/stockfish.js', rel: 'noopener' }, 'source code')),
           h('li', {}, 'chess.js © Jeff Hlywa — ', h('a', { href: 'licenses/chess.js-LICENSE.txt', target: '_blank' }, 'BSD-2-Clause')),
           h('li', {}, 'Cburnett pieces by Colin M.L. Burnett — CC BY-SA 3.0 / GPL'),
+          h('li', {}, 'Nunito font — ', h('a', { href: 'licenses/Nunito-OFL.txt', target: '_blank' }, 'SIL Open Font License')),
           h('li', {}, 'Opening names and lines: lichess-org/chess-openings — CC0'),
           h('li', {}, 'Puzzles: generated from engine games and verified with Stockfish for ChessMango'))));
     refreshOffline().catch(() => {});

@@ -1,6 +1,6 @@
 import { engine } from '../engine/engine.js';
 import { Board, playSound } from '../board/board.js';
-import { moveList, navButtons } from '../board/widgets.js';
+import { moveList, navButtons, playerPlates, openingName } from '../board/widgets.js';
 import { GameTree, gameResult } from '../core/gametree.js';
 import { h, clear, toast, field, select, numberInput, confirmBox, uid, fill } from '../core/util.js';
 import { engineStatus, reportError } from '../core/engineui.js';
@@ -24,6 +24,8 @@ export function mount(root) {
   const board = new Board(h('div'), { onMove: humanMove, canMove: (c) => !!game && !game.result && c === game.color && tree().current.fen.split(' ')[1] === c });
   root.append(h('div', { class: 'layout' }, h('div', { class: 'board-col' }, h('div', { class: 'board-row' }, board.wrap), navButtons(() => {}, board)),
     h('div', { class: 'side' }, statusLine, actions, status.el, moves.el, setup)));
+  const plates = playerPlates(board.wrap);
+  const opening = openingName(board.wrap);
   root.querySelectorAll('.nav-buttons button:not([aria-label="Flip board"])').forEach((b) => b.remove());
 
   function renderSetup() {
@@ -59,6 +61,10 @@ export function mount(root) {
     const node = game?.tree.current;
     board.set(node ? node.fen : new GameTree().root.fen, { lastMove: node?.move });
     if (game) moves.render();
+    opening.set(game?.tree);
+    const shownConfig = game?.config || cfg();
+    plates.set(board.orientation, game?.color, 'ChessMango Bot', shownConfig.custom ? `Elo ${shownConfig.elo}` : LEVELS[shownConfig.level].name,
+      game && !game.result ? node.fen.split(' ')[1] : null);
     const thinking = game && !game.result && node.fen.split(' ')[1] !== game.color;
     statusLine.textContent = !game ? 'Choose your settings and press Start.'
       : game.result ? `Game over: ${game.reason} (${game.result})`

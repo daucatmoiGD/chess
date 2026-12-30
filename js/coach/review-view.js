@@ -121,7 +121,7 @@ export function mount(root) {
       body = h('div', { class: 'card' },
         h('h3', { class: `tag-${m.cls.kind}` }, `${Math.ceil(m.ply / 2)}${m.move.color === 'w' ? '.' : '…'} ${m.node.san} · ${CLASSES[m.cls.kind].label}`),
         arrows.length ? h('p', { class: 'muted small' }, 'Board shows the position before the move; the arrow is the better choice.') : null,
-        h('p', {}, ex.summary), h('ul', {}, ex.points.map((p) => h('li', {}, p))),
+        h('p', {}, ex.summary), ex.speech.full.map((p) => h('p', {}, p)),
         ex.lines.map((l) => h('p', { class: 'small' }, h('b', {}, `${l.label}: `), l.text)),
         ex.advice ? h('p', { class: 'advice' }, `💡 ${ex.advice}`) : null,
         h('h4', {}, `Strategic plans for ${m.node.fen.split(' ')[1] === 'w' ? 'White' : 'Black'} now`), h('ul', {}, strategicPlans(m.node.fen, m.node.fen.split(' ')[1]).map((p) => h('li', {}, p))),

@@ -53,5 +53,5 @@ export function applyAppearance() {
   root.dataset.anim = a.animations ? 'on' : 'off';
   root.style.fontSize = `${(16 * a.uiScale) / 100}px`;
   root.style.setProperty('--board-size', `${getSettings().board.size}px`);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', light ? '#f5f5f5' : '#111113');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', light ? '#f6f4ec' : '#101613');
 }
